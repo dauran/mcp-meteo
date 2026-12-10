@@ -1,0 +1,54 @@
+{
+  "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/schemas/mcpb-manifest-latest.schema.json",
+  "manifest_version": "0.3",
+  "name": "mcp-meteo",
+  "display_name": "Météo",
+  "version": "0.1.0",
+  "description": "Weather forecasts cross-checked between public models, with a confidence level, and Météo-France vigilance alerts.",
+  "long_description": "Local MCP server for weather forecasts built on public data. Through Open-Meteo, it compares several models for the same place (Météo-France AROME/ARPEGE, DWD ICON, ECMWF IFS, NOAA GFS, UK Met Office) and reads ensemble forecasts, so that each figure (temperatures, rain, gusts) comes with the range of the models, the 10th–90th percentiles of the ensemble members and a confidence level. It also gives the official Météo-France vigilance level of a French département, which needs a free Météo-France API key. No account is needed for the forecasts. Coordinates are rounded to about a kilometre before being sent.",
+  "author": {
+    "name": "Arnaud Jeulin",
+    "email": "arnaud@dauran.com",
+    "url": "https://github.com/dauran"
+  },
+  "homepage": "https://github.com/dauran/mcp-meteo",
+  "documentation": "https://github.com/dauran/mcp-meteo#readme",
+  "support": "https://github.com/dauran/mcp-meteo/issues",
+  "license": "MIT",
+  "keywords": ["weather", "forecast", "meteo", "open-meteo", "meteo-france", "vigilance"],
+  "server": {
+    "type": "binary",
+    "entry_point": "server/mcp-meteo",
+    "mcp_config": {
+      "command": "${__dirname}/server/mcp-meteo",
+      "args": [],
+      "env": {
+        "METEO_DEFAULT_PLACE": "${user_config.default_place}",
+        "METEOFRANCE_API_KEY": "${user_config.meteofrance_api_key}"
+      }
+    }
+  },
+  "tools": [
+    { "name": "get_forecast", "description": "Current conditions and one row per day (up to 7), each value with the spread of the models and of the ensemble members, and a confidence level" },
+    { "name": "get_hourly", "description": "The coming hours (up to 72), models compared row by row" },
+    { "name": "get_alerts", "description": "Official Météo-France vigilance of a French département, today and tomorrow (needs an API key)" }
+  ],
+  "compatibility": {
+    "platforms": ["darwin"]
+  },
+  "user_config": {
+    "default_place": {
+      "type": "string",
+      "title": "Default place",
+      "description": "The place used when none is given: a town (\"Lyon\", \"Lyon, FR\") or coordinates (\"45.76, 4.84\"). Stays on this computer.",
+      "required": false
+    },
+    "meteofrance_api_key": {
+      "type": "string",
+      "title": "Météo-France API key",
+      "description": "Optional, for the vigilance alerts: a key from portail-api.meteofrance.fr subscribed to the vigilance API.",
+      "sensitive": true,
+      "required": false
+    }
+  }
+}
