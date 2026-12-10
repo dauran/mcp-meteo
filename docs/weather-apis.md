@@ -84,10 +84,11 @@ mcp-meteo --call ensemble /v1/ensemble latitude=48.85 longitude=2.35 timezone=au
 
 | | |
 |---|---|
-| 🔍 | The key comes from portail-api.meteofrance.fr: an account, a subscription to the vigilance API, then a token of the "API key" type |
-| 🔍 | Answer: `product.update_time`, `product.periods[]` with `echeance` (`"J"` today, `"J1"` tomorrow), `begin_validity_time`, `end_validity_time` and `timelaps.domain_ids[]` |
-| 🔍 | A domain: `domain_id` (département number as a string, `"FRA"` for the country, département + `"10"` for a coast), `max_color_id`, `phenomenon_items[]` |
-| 🔍 | A phenomenon: `phenomenon_id`, `phenomenon_max_color_id`, `timelaps_items[]` of `begin_time`, `end_time`, `color_id` |
+| ✅ 2026-12-10 | The key comes from portail-api.meteofrance.fr: an account, a subscription to the "Bulletin Vigilance" API, then "Générer Token" with the token type **API Key** (the default, OAuth2, only lasts an hour and is not what the `apikey` header takes) |
+| ✅ 2026-12-10 | Answer: `product.update_time`, `product.periods[]` with `echeance` (`"J"` today, `"J1"` tomorrow), `begin_validity_time`, `end_validity_time` and `timelaps.domain_ids[]`, where a département is found by its number as `domain_id` and carries `max_color_id` (first run of `get_alerts`, a département at green on both days) |
+| ✅ 2026-12-10 | Times are UTC, `"2026-12-10T15:00:00Z"`; "today" runs until 23:00 UTC, "tomorrow" over the next 24 hours |
+| 🔍 | A phenomenon at yellow or above: `phenomenon_items[]` with `phenomenon_id`, `phenomenon_max_color_id`, `timelaps_items[]` of `begin_time`, `end_time`, `color_id`. Not seen yet: the only run so far was all green |
+| 🔍 | Coasts as a second domain, département + `"10"` |
 | 🔍 | Colours: 1 green, 2 yellow, 3 orange, 4 red. Phenomena: 1 wind, 2 rain-flood, 3 thunderstorms, 4 river flood, 5 snow-ice, 6 heat wave, 7 extreme cold, 8 avalanches, 9 coastal waves |
 
 Ids are read whether they come as strings or numbers (`vigilance::id`). Another product of the same API, not used: `/textesvigilance/encours` (the text of the bulletins).
