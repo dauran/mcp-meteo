@@ -1,0 +1,122 @@
+//! Runtime configuration, read once from the environment.
+//!
+//! Nothing is required. A default place and a Météo-France API key are optional, and both
+//! stay out of the repository: they come from the environment (in Claude Desktop, from the
+//! extension's settings).
+
+use std::env;
+
+pub const DEFAULT_FORECAST_URL: &str = "https://api.open-meteo.com";
+pub const DEFAULT_ENSEMBLE_URL: &str = "https://ensemble-api.open-meteo.com";
+pub const DEFAULT_GEOCODING_URL: &str = "https://geocoding-api.open-meteo.com";
+/// The French administrative geography API: which département a point is in.
+pub const DEFAULT_GEO_FR_URL: &str = "https://geo.api.gouv.fr";
+pub const DEFAULT_VIGILANCE_URL: &str = "https://public-api.meteofrance.fr/public/DPVigilance/v1";
+
+/// Deterministic models that are cross-checked, as Open-Meteo names them. Each one is a
+/// different model chain: listing both a `seamless` chain and one of its members would
+/// count the same run twice.
+pub const DEFAULT_MODELS: &str =
+    "meteofrance_seamless,icon_seamless,ecmwf_ifs025,gfs_seamless,ukmo_seamless";
+/// Ensembles whose members give the percentiles. `a|b` lists the names to try for one
+/// ensemble, in order: Open-Meteo renamed its ensemble models over time.
+pub const DEFAULT_ENSEMBLES: &str =
+    "ecmwf_ifs025_ensemble|ecmwf_ifs025,dwd_icon_seamless_eps|icon_seamless";
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub forecast_url: String,
+    pub ensemble_url: String,
+    pub geocoding_url: String,
+    pub geo_fr_url: String,
+    pub vigilance_url: String,
+    /// `METEOFRANCE_API_KEY`: needed by the vigilance alerts only.
+    pub meteofrance_api_key: Option<String>,
+    /// `METEO_DEFAULT_PLACE`: the place used when a tool is called without one.
+    pub default_place: Option<String>,
+    pub models: Vec<String>,
+    /// For each ensemble, the model names to try.
+    pub ensembles: Vec<Vec<String>>,
+    pub user_agent: String,
+    pub timeout_secs: u64,
+}
+
+impl Config {
+    pub fn from_env() -> Self {
+        let url = |name: &str, default: &str| {
+            var(name)
+                .unwrap_or_else(|| default.to_owned())
+                .trim_end_matches('/')
+                .to_owned()
+        };
+        Self {
+            forecast_url: url("METEO_FORECAST_URL", DEFAULT_FORECAST_URL),
+            ensemble_url: url("METEO_ENSEMBLE_URL", DEFAULT_ENSEMBLE_URL),
+            geocoding_url: url("METEO_GEOCODING_URL", DEFAULT_GEOCODING_URL),
+            geo_fr_url: url("METEO_GEO_FR_URL", DEFAULT_GEO_FR_URL),
+            vigilance_url: url("METEO_VIGILANCE_URL", DEFAULT_VIGILANCE_URL),
+            meteofrance_api_key: var("METEOFRANCE_API_KEY"),
+            default_place: var("METEO_DEFAULT_PLACE"),
+            models: list(&var("METEO_MODELS").unwrap_or_else(|| DEFAULT_MODELS.to_owned())),
+            ensembles: ensembles(
+                &var("METEO_ENSEMBLE_MODELS").unwrap_or_else(|| DEFAULT_ENSEMBLES.to_owned()),
+            ),
+            user_agent: var("METEO_USER_AGENT")
+                .unwrap_or_else(|| concat!("mcp-meteo/", env!("CARGO_PKG_VERSION")).into()),
+            timeout_secs: var("METEO_TIMEOUT_SECS")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(20),
+        }
+    }
+}
+
+fn list(text: &str) -> Vec<String> {
+    text.split(',')
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `a|b,c`: two ensembles, the first one under two possible names. `none` disables them.
+pub fn ensembles(text: &str) -> Vec<Vec<String>> {
+    if matches!(text.trim().to_ascii_lowercase().as_str(), "none" | "off") {
+        return Vec::new();
+    }
+    list(text)
+        .iter()
+        .map(|names| {
+            names
+                .split('|')
+                .map(str::trim)
+                .filter(|m| !m.is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .filter(|names| !names.is_empty())
+        .collect()
+}
+
+fn var(name: &str) -> Option<String> {
+    env::var(name)
+        .ok()
+        .map(|v| v.trim().to_owned())
+        // An unset optional field of a Claude Desktop extension may arrive as the raw
+        // `${user_config.x}` placeholder: treat it as unset.
+        .filter(|v| !v.is_empty() && !v.starts_with("${"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_ensemble_alternatives() {
+        assert_eq!(
+            ensembles("a|b, c"),
+            vec![vec!["a".to_owned(), "b".to_owned()], vec!["c".to_owned()]]
+        );
+        assert!(ensembles("none").is_empty());
+        assert_eq!(ensembles(DEFAULT_ENSEMBLES).len(), 2);
+    }
+}
