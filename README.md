@@ -92,6 +92,12 @@ mcp-meteo --tool get_solar '{"place": "Lyon", "days": 3, "hourly": true}'
 
 An hourly row is the mean power over the hour **ending** at `time`.
 
+`past_days` (up to 90) adds the days before today, marked `past`: what the models computed for them, to set against what the inverter really measured and choose the performance ratio. They are not the forecasts as they were issued, and not measurements either.
+
+```sh
+mcp-meteo --tool get_solar '{"days": 1, "past_days": 30}'
+```
+
 It is a rough figure, on purpose:
 
 - No shading, no horizon (a hill hiding the winter sun), no snow or frost on the panels.
