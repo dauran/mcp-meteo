@@ -157,7 +157,8 @@ impl MeteoServer {
     }
 
     /// Estimated output of solar panels at a place. `days`: one row per local day with
-    /// `kwh` (`value`: median of the models, `models`: lowest and highest), `by_array_kwh`,
+    /// `kwh` (`value`: the model named by `value_from`, or the median of the models;
+    /// `models`: lowest and highest), `by_array_kwh`,
     /// `peak_kw` and `peak_time`. With `hourly`, `hourly.rows` gives `kw` (mean power over
     /// the hour ending at `time`) and its range between models, daylight hours only.
     /// The estimate is irradiance on each array's plane × peak power × `performance_ratio`,
@@ -419,7 +420,14 @@ pub async fn solar_estimate(client: &Client, p: &SolarParams) -> ToolResult {
     let place = place::resolve(client, p.place.as_deref()).await?;
     let (lat, lon, days) = (place.lat_text(), place.lon_text(), days.to_string());
     let past_days = past.to_string();
-    let models = cfg.models.join(",");
+    // The preferred model is asked for even when it is not among the compared ones.
+    let mut wanted = cfg.models.clone();
+    if let Some(model) = &cfg.solar_model
+        && !wanted.contains(model)
+    {
+        wanted.push(model.clone());
+    }
+    let models = wanted.join(",");
 
     // The plane is a parameter of the request: one request per array.
     let mut answers = Vec::new();
@@ -463,6 +471,7 @@ pub async fn solar_estimate(client: &Client, p: &SolarParams) -> ToolResult {
             hourly: p.hourly,
             past: past as usize,
             by_model: p.by_model,
+            prefer: cfg.solar_model.as_deref(),
         },
     );
 
@@ -473,6 +482,10 @@ pub async fn solar_estimate(client: &Client, p: &SolarParams) -> ToolResult {
         json!(arrays.iter().map(solar::Array::json).collect::<Vec<_>>()),
     );
     out.insert("performance_ratio".into(), json!(cfg.solar_ratio));
+    out.insert(
+        "value_from".into(),
+        json!(cfg.solar_model.as_deref().unwrap_or("median of the models")),
+    );
     if let Some(max) = cfg.solar_max_kw {
         out.insert("max_kw".into(), json!(max));
     }
@@ -634,6 +647,7 @@ pub mod testing {
             solar_arrays: None,
             solar_ratio: 0.8,
             solar_max_kw: None,
+            solar_model: None,
             user_agent: "mcp-meteo/test".into(),
             timeout_secs: 5,
         };
@@ -845,6 +859,7 @@ mod tests {
             json!({"name": "west", "kwp": 2.0, "tilt": 30.0, "azimuth": 90.0})
         );
         assert_eq!(out["performance_ratio"], 0.8);
+        assert_eq!(out["value_from"], "median of the models");
         // Both planes get the same irradiance from the mock: 3.2 kWh each for model a.
         assert_eq!(
             out["days"][0]["kwh"],

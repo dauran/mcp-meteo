@@ -45,6 +45,8 @@ const HELP: &str = concat!(
     "                         azimuth in degrees from south (east negative) or S, E, W…\n",
     "  METEO_SOLAR_PERFORMANCE_RATIO  share of the rated output that is produced (0.8)\n",
     "  METEO_SOLAR_MAX_KW     inverter limit, in kW (default: none)\n",
+    "  METEO_SOLAR_MODEL      model get_solar takes its value from, one of METEO_MODELS\n",
+    "                         (default: the median of all of them)\n",
     "  METEO_TIMEOUT_SECS     HTTP timeout (default: 20)\n",
     "  METEO_USER_AGENT       User-Agent (default: mcp-meteo/<version>)\n",
     "  METEO_FORECAST_URL, METEO_ENSEMBLE_URL, METEO_GEOCODING_URL, METEO_GEO_FR_URL,\n",

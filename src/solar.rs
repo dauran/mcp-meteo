@@ -171,7 +171,7 @@ fn range(values: &[f64]) -> Value {
 
 /// What `estimate` is asked for.
 #[derive(Debug, Default, Clone, Copy)]
-pub struct Options {
+pub struct Options<'a> {
     /// What the inverter lets through at most, in kW.
     pub max_kw: Option<f64>,
     /// Also return the daylight hours.
@@ -180,6 +180,9 @@ pub struct Options {
     pub past: usize,
     /// Also return each model's own figure, next to the median.
     pub by_model: bool,
+    /// The model whose figure is given as the value, where it has one, instead of the
+    /// median: the one that proved closest to the real production of the place.
+    pub prefer: Option<&'a str>,
 }
 
 fn model_name(label: &str) -> &str {
@@ -191,15 +194,17 @@ pub fn estimate(
     times: &[&str],
     arrays: &[Array],
     per_array: &[Power],
-    options: Options,
+    options: Options<'_>,
 ) -> (Vec<Value>, Option<Value>) {
     let Options {
         max_kw,
         hourly,
         past,
         by_model,
+        prefer,
     } = options;
     let all = total(per_array, max_kw);
+    let preferred = prefer.and_then(|name| all.iter().find(|(model, _)| model == name));
     // Hours of each local day, in order.
     let mut days: Vec<(&str, Vec<usize>)> = Vec::new();
     for (i, time) in times.iter().enumerate() {
@@ -209,12 +214,13 @@ pub fn estimate(
             _ => days.push((date, vec![i])),
         }
     }
-    // The median model, hour by hour.
+    // The preferred model where it has a value, else the median one, hour by hour.
     let profile: Vec<Option<(f64, Vec<f64>)>> = (0..times.len())
         .map(|i| {
             let at: Vec<f64> = all.iter().filter_map(|(_, kw)| *kw.get(i)?).collect();
             let s = sorted(&at);
-            (!s.is_empty()).then(|| (median(&s), at))
+            let own = preferred.and_then(|(_, kw)| *kw.get(i)?);
+            (!s.is_empty()).then(|| (own.unwrap_or_else(|| median(&s)), at))
         })
         .collect();
 
@@ -236,8 +242,13 @@ pub fn estimate(
             if s.is_empty() {
                 day.insert("kwh".into(), Value::Null);
             } else {
+                let own = preferred
+                    .and_then(|(_, kw)| hours.iter().map(|&i| *kw.get(i)?).sum::<Option<f64>>());
                 let mut m = Map::new();
-                m.insert("value".into(), json!(round1(median(&s))));
+                m.insert(
+                    "value".into(),
+                    json!(round1(own.unwrap_or_else(|| median(&s)))),
+                );
                 if s.len() >= 2 {
                     m.insert("models".into(), range(&kwh));
                 }
@@ -438,6 +449,30 @@ mod tests {
         );
         assert_eq!(table["rows"][7][4], Value::Null);
         assert!(setup(None, false).0[0].get("by_model_kwh").is_none());
+    }
+
+    #[test]
+    fn prefers_a_model_where_it_answers() {
+        let (days, table) = setup_with(Options {
+            hourly: true,
+            prefer: Some("b"),
+            ..Options::default()
+        });
+        // The value is model b's, the range still spans both.
+        assert_eq!(days[0]["kwh"], json!({"value": 2.4, "models": [2.4, 4.8]}));
+        assert_eq!(days[0]["peak_kw"], 0.6);
+        // Model b has nothing for the second day: back to the median.
+        assert_eq!(days[1]["kwh"], json!({"value": 4.8}));
+        assert_eq!(
+            table.unwrap()["rows"][3],
+            json!(["2026-03-02T12:00", 0.6, [0.6, 1.2]])
+        );
+        // An unknown name changes nothing.
+        let (days, _) = setup_with(Options {
+            prefer: Some("zzz"),
+            ..Options::default()
+        });
+        assert_eq!(days[0]["kwh"]["value"], 3.6);
     }
 
     #[test]

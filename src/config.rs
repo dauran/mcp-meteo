@@ -44,6 +44,9 @@ pub struct Config {
     pub solar_ratio: f64,
     /// `METEO_SOLAR_MAX_KW`: what the inverter lets through at most.
     pub solar_max_kw: Option<f64>,
+    /// `METEO_SOLAR_MODEL`: the model `get_solar` takes its value from, instead of the
+    /// median of all of them.
+    pub solar_model: Option<String>,
     pub user_agent: String,
     pub timeout_secs: u64,
 }
@@ -76,6 +79,7 @@ impl Config {
             solar_max_kw: var("METEO_SOLAR_MAX_KW")
                 .and_then(|v| v.parse::<f64>().ok())
                 .filter(|kw| *kw > 0.0),
+            solar_model: var("METEO_SOLAR_MODEL"),
             user_agent: var("METEO_USER_AGENT")
                 .unwrap_or_else(|| concat!("mcp-meteo/", env!("CARGO_PKG_VERSION")).into()),
             timeout_secs: var("METEO_TIMEOUT_SECS")
