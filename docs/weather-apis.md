@@ -32,6 +32,9 @@ Cross-checking is about **models**, not APIs: two providers relaying the same ru
 | ✅ 2026-12-10 | `timezone=auto`: times are local to the place, `"2026-12-10T17:00"`, daily `time` is `"2026-12-10"`. The answer carries `timezone`, `utc_offset_seconds` and `elevation` (m) |
 | ✅ 2026-12-10 | `icon_seamless` equals `icon_d2` while ICON-D2 runs, `meteofrance_seamless` is close to AROME HD on its first two days: listing both counts a run twice |
 | ✅ 2026-12-10 | `precipitation_probability` is `null` for `meteofrance_seamless`: not used, the chance of rain comes from the ensembles |
+| ✅ 2026-12-10 | Daily `sunshine_duration` is in seconds, `shortwave_radiation_sum` in MJ/m² (horizontal surface), `cloud_cover_mean` in %. Models disagree a lot on sunshine (7 h against 2 h for the same day): shown with its range |
+| ✅ 2026-12-10 | Hourly `cloud_cover` (%) and `shortwave_radiation` (W/m², mean of the hour before) come for every model |
+| ✅ 2026-12-10 | Hourly `global_tilted_irradiance` (W/m², mean of the hour before) is computed for the plane given by the request's `tilt` (0 flat to 90) and `azimuth` (0 south, -90 east, 90 west), for every model: an east plane peaks in the morning, a west one in the afternoon. One plane per request (`solar.rs`) |
 | ✅ 2026-12-10 | Unknown model: HTTP 400 `{"error": true, "reason": "Invalid value: …"}` (`ApiError::Invalid`) |
 | 🔍 | Free tier: non-commercial use, fewer than 10 000 calls a day, 5 000 an hour, 600 a minute; a call with many models or variables counts for more than one |
 
