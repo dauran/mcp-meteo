@@ -94,10 +94,15 @@ pub struct SolarParams {
     /// compare with what the panels really produced. Default: 0.
     #[serde(default)]
     pub past_days: Option<u32>,
-    /// When true, also return the daylight hours, one row per hour (at most 7 past
+    /// When true, also return the daylight hours, one row per hour (at most 30 past
     /// days). Default: false.
     #[serde(default)]
     pub hourly: bool,
+    /// When true, also return each model's own figure: `by_model_kwh` per day and one
+    /// column per model in the hourly rows. To see which model fits the place best.
+    /// Default: false.
+    #[serde(default)]
+    pub by_model: bool,
     /// The panels, when they are not the user's configured ones: "[name:]kWp:tilt:azimuth"
     /// for each array, comma-separated, e.g. "east:4.5:30:-90, west:4.5:30:90". Tilt in
     /// degrees from horizontal; azimuth in degrees from south (east negative, west
@@ -396,8 +401,8 @@ pub async fn solar_estimate(client: &Client, p: &SolarParams) -> ToolResult {
     if past > 90 {
         return Err(format!("past_days: {past} is out of range (0 to 90)"));
     }
-    if p.hourly && past > 7 {
-        return Err("hourly rows go back 7 days at most: lower past_days or drop hourly".into());
+    if p.hourly && past > 30 {
+        return Err("hourly rows go back 30 days at most: lower past_days or drop hourly".into());
     }
     let cfg = client.config();
     let text = p
@@ -453,9 +458,12 @@ pub async fn solar_estimate(client: &Client, p: &SolarParams) -> ToolResult {
         &times,
         &arrays,
         &power,
-        cfg.solar_max_kw,
-        p.hourly,
-        past as usize,
+        solar::Options {
+            max_kw: cfg.solar_max_kw,
+            hourly: p.hourly,
+            past: past as usize,
+            by_model: p.by_model,
+        },
     );
 
     let mut out = Map::new();
@@ -866,6 +874,7 @@ mod tests {
         .await
         .unwrap();
         let out: Value = serde_json::from_str(&text).unwrap();
+        assert!(out["days"][0].get("by_model_kwh").is_none());
         assert_eq!(out["days"][0]["past"], true);
         assert!(out["days"][1].get("past").is_none());
         let apis = apis.lock().unwrap();
@@ -889,7 +898,7 @@ mod tests {
         assert!(err.contains("tilt out of range"), "{err}");
         for bad in [
             r#"{"place": "Paris", "arrays": "3:30:0", "past_days": 91}"#,
-            r#"{"place": "Paris", "arrays": "3:30:0", "past_days": 30, "hourly": true}"#,
+            r#"{"place": "Paris", "arrays": "3:30:0", "past_days": 31, "hourly": true}"#,
         ] {
             assert!(
                 solar_estimate(&client, &params(bad)).await.is_err(),

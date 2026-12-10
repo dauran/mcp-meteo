@@ -169,16 +169,36 @@ fn range(values: &[f64]) -> Value {
     }
 }
 
-/// The estimate: one row per local day and, when asked, the daylight hours. The first
-/// `past` days are before today: what the models computed for them, marked `past`.
+/// What `estimate` is asked for.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Options {
+    /// What the inverter lets through at most, in kW.
+    pub max_kw: Option<f64>,
+    /// Also return the daylight hours.
+    pub hourly: bool,
+    /// The first `past` days are before today: what the models computed for them.
+    pub past: usize,
+    /// Also return each model's own figure, next to the median.
+    pub by_model: bool,
+}
+
+fn model_name(label: &str) -> &str {
+    if label.is_empty() { "model" } else { label }
+}
+
+/// The estimate: one row per local day and, when asked, the daylight hours.
 pub fn estimate(
     times: &[&str],
     arrays: &[Array],
     per_array: &[Power],
-    max_kw: Option<f64>,
-    hourly: bool,
-    past: usize,
+    options: Options,
 ) -> (Vec<Value>, Option<Value>) {
+    let Options {
+        max_kw,
+        hourly,
+        past,
+        by_model,
+    } = options;
     let all = total(per_array, max_kw);
     // Hours of each local day, in order.
     let mut days: Vec<(&str, Vec<usize>)> = Vec::new();
@@ -242,6 +262,14 @@ pub fn estimate(
                 day.insert("peak_time".into(), json!(times[i].get(11..16)));
             }
             day.insert("models".into(), json!(kwh.len()));
+            if by_model {
+                let mut by = Map::new();
+                for (model, kw) in &all {
+                    let sum = hours.iter().map(|&i| *kw.get(i)?).sum::<Option<f64>>();
+                    by.insert(model_name(model).into(), json!(sum.map(round1)));
+                }
+                day.insert("by_model_kwh".into(), Value::Object(by));
+            }
             Value::Object(day)
         })
         .collect();
@@ -253,12 +281,23 @@ pub fn estimate(
             .filter_map(|(i, p)| {
                 let (kw, at) = p.as_ref()?;
                 // Nights are left out.
-                at.iter()
-                    .any(|v| *v >= 0.005)
-                    .then(|| json!([times[i], round2(*kw), range(at)]))
+                at.iter().any(|v| *v >= 0.005).then(|| {
+                    let mut row = vec![json!(times[i]), json!(round2(*kw)), range(at)];
+                    if by_model {
+                        row.extend(
+                            all.iter()
+                                .map(|(_, kw)| json!(kw.get(i).copied().flatten().map(round2))),
+                        );
+                    }
+                    Value::Array(row)
+                })
             })
             .collect();
-        json!({"columns": ["time", "kw", "kw_range"], "rows": rows})
+        let mut columns = vec!["time", "kw", "kw_range"];
+        if by_model {
+            columns.extend(all.iter().map(|(model, _)| model_name(model)));
+        }
+        json!({"columns": columns, "rows": rows})
     });
     (rows, table)
 }
@@ -329,10 +368,14 @@ mod tests {
     }
 
     fn setup(max_kw: Option<f64>, hourly: bool) -> (Vec<Value>, Option<Value>) {
-        setup_past(max_kw, hourly, 0)
+        setup_with(Options {
+            max_kw,
+            hourly,
+            ..Options::default()
+        })
     }
 
-    fn setup_past(max_kw: Option<f64>, hourly: bool, past: usize) -> (Vec<Value>, Option<Value>) {
+    fn setup_with(options: Options) -> (Vec<Value>, Option<Value>) {
         let arrays = parse_arrays("east:2:30:E, west:2:30:W").unwrap();
         let answers = [fixtures::irradiance(1.0), fixtures::irradiance(0.5)];
         let power: Vec<Power> = arrays
@@ -341,7 +384,7 @@ mod tests {
             .map(|(a, answer)| array_power(&answer["hourly"], a, 0.8))
             .collect();
         let times = hours(&answers[0]["hourly"]);
-        estimate(&times, &arrays, &power, max_kw, hourly, past)
+        estimate(&times, &arrays, &power, options)
     }
 
     #[test]
@@ -365,10 +408,36 @@ mod tests {
 
     #[test]
     fn marks_the_days_before_today() {
-        let (days, _) = setup_past(None, false, 1);
+        let (days, _) = setup_with(Options {
+            past: 1,
+            ..Options::default()
+        });
         assert_eq!(days[0]["past"], true);
         assert!(days[1].get("past").is_none());
         assert!(setup(None, false).0[0].get("past").is_none());
+    }
+
+    #[test]
+    fn shows_each_model() {
+        let (days, table) = setup_with(Options {
+            hourly: true,
+            by_model: true,
+            ..Options::default()
+        });
+        assert_eq!(days[0]["by_model_kwh"], json!({"a": 4.8, "b": 2.4}));
+        // Model b has nothing for the second day.
+        assert_eq!(days[1]["by_model_kwh"], json!({"a": 4.8, "b": null}));
+        let table = table.unwrap();
+        assert_eq!(
+            table["columns"],
+            json!(["time", "kw", "kw_range", "a", "b"])
+        );
+        assert_eq!(
+            table["rows"][3],
+            json!(["2026-03-02T12:00", 0.9, [0.6, 1.2], 1.2, 0.6])
+        );
+        assert_eq!(table["rows"][7][4], Value::Null);
+        assert!(setup(None, false).0[0].get("by_model_kwh").is_none());
     }
 
     #[test]
