@@ -169,13 +169,15 @@ fn range(values: &[f64]) -> Value {
     }
 }
 
-/// The estimate: one row per local day and, when asked, the daylight hours.
+/// The estimate: one row per local day and, when asked, the daylight hours. The first
+/// `past` days are before today: what the models computed for them, marked `past`.
 pub fn estimate(
     times: &[&str],
     arrays: &[Array],
     per_array: &[Power],
     max_kw: Option<f64>,
     hourly: bool,
+    past: usize,
 ) -> (Vec<Value>, Option<Value>) {
     let all = total(per_array, max_kw);
     // Hours of each local day, in order.
@@ -198,9 +200,13 @@ pub fn estimate(
 
     let rows = days
         .iter()
-        .map(|(date, hours)| {
+        .enumerate()
+        .map(|(n, (date, hours))| {
             let mut day = Map::new();
             day.insert("date".into(), json!(date));
+            if n < past {
+                day.insert("past".into(), json!(true));
+            }
             if let Some(name) = weekday(date) {
                 day.insert("weekday".into(), json!(name));
             }
@@ -323,6 +329,10 @@ mod tests {
     }
 
     fn setup(max_kw: Option<f64>, hourly: bool) -> (Vec<Value>, Option<Value>) {
+        setup_past(max_kw, hourly, 0)
+    }
+
+    fn setup_past(max_kw: Option<f64>, hourly: bool, past: usize) -> (Vec<Value>, Option<Value>) {
         let arrays = parse_arrays("east:2:30:E, west:2:30:W").unwrap();
         let answers = [fixtures::irradiance(1.0), fixtures::irradiance(0.5)];
         let power: Vec<Power> = arrays
@@ -331,7 +341,7 @@ mod tests {
             .map(|(a, answer)| array_power(&answer["hourly"], a, 0.8))
             .collect();
         let times = hours(&answers[0]["hourly"]);
-        estimate(&times, &arrays, &power, max_kw, hourly)
+        estimate(&times, &arrays, &power, max_kw, hourly, past)
     }
 
     #[test]
@@ -351,6 +361,14 @@ mod tests {
         // Only model a covers the second day.
         assert_eq!(days[1]["kwh"], json!({"value": 4.8}));
         assert_eq!(days[1]["models"], 1);
+    }
+
+    #[test]
+    fn marks_the_days_before_today() {
+        let (days, _) = setup_past(None, false, 1);
+        assert_eq!(days[0]["past"], true);
+        assert!(days[1].get("past").is_none());
+        assert!(setup(None, false).0[0].get("past").is_none());
     }
 
     #[test]

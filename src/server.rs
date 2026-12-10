@@ -90,7 +90,12 @@ pub struct SolarParams {
     /// Number of days, today included: 1 to 7. Default: 3.
     #[serde(default)]
     pub days: Option<u32>,
-    /// When true, also return the daylight hours, one row per hour. Default: false.
+    /// Days before today to add in front, 0 to 90: what the models computed for them, to
+    /// compare with what the panels really produced. Default: 0.
+    #[serde(default)]
+    pub past_days: Option<u32>,
+    /// When true, also return the daylight hours, one row per hour (at most 7 past
+    /// days). Default: false.
     #[serde(default)]
     pub hourly: bool,
     /// The panels, when they are not the user's configured ones: "[name:]kWp:tilt:azimuth"
@@ -153,7 +158,10 @@ impl MeteoServer {
     /// The estimate is irradiance on each array's plane × peak power × `performance_ratio`,
     /// capped at `max_kw` when the inverter's limit is configured. It ignores shading,
     /// snow on the panels and the horizon: expect ±20 % on a clear day, more on a
-    /// changeable one, and too much sun under fog or low cloud.
+    /// changeable one, and too much sun under fog or low cloud. With `past_days`, the
+    /// rows marked `past` are the models' latest computation of those days, not the
+    /// forecast as it was issued, and not a measurement: set against the real production,
+    /// they show the bias of the estimate and help choose the performance ratio.
     #[tool(annotations(
         title = "Solar production estimate",
         read_only_hint = true,
@@ -384,6 +392,13 @@ pub async fn solar_estimate(client: &Client, p: &SolarParams) -> ToolResult {
     if !(1..=7).contains(&days) {
         return Err(format!("days: {days} is out of range (1 to 7)"));
     }
+    let past = p.past_days.unwrap_or(0);
+    if past > 90 {
+        return Err(format!("past_days: {past} is out of range (0 to 90)"));
+    }
+    if p.hourly && past > 7 {
+        return Err("hourly rows go back 7 days at most: lower past_days or drop hourly".into());
+    }
     let cfg = client.config();
     let text = p
         .arrays
@@ -398,6 +413,7 @@ pub async fn solar_estimate(client: &Client, p: &SolarParams) -> ToolResult {
     let arrays = solar::parse_arrays(text)?;
     let place = place::resolve(client, p.place.as_deref()).await?;
     let (lat, lon, days) = (place.lat_text(), place.lon_text(), days.to_string());
+    let past_days = past.to_string();
     let models = cfg.models.join(",");
 
     // The plane is a parameter of the request: one request per array.
@@ -413,6 +429,7 @@ pub async fn solar_estimate(client: &Client, p: &SolarParams) -> ToolResult {
                     ("longitude", &lon),
                     ("timezone", "auto"),
                     ("forecast_days", &days),
+                    ("past_days", &past_days),
                     ("hourly", "global_tilted_irradiance"),
                     ("tilt", &tilt),
                     ("azimuth", &azimuth),
@@ -432,7 +449,14 @@ pub async fn solar_estimate(client: &Client, p: &SolarParams) -> ToolResult {
         .map(|(array, answer)| solar::array_power(&answer["hourly"], array, cfg.solar_ratio))
         .collect();
     let times = solar::hours(&answers[0]["hourly"]);
-    let (rows, table) = solar::estimate(&times, &arrays, &power, cfg.solar_max_kw, p.hourly);
+    let (rows, table) = solar::estimate(
+        &times,
+        &arrays,
+        &power,
+        cfg.solar_max_kw,
+        p.hourly,
+        past as usize,
+    );
 
     let mut out = Map::new();
     out.insert("place".into(), place_json(&place, &answers[0]));
@@ -828,6 +852,25 @@ mod tests {
             .map(|r| query_param(r.split_once('?').unwrap().1, "azimuth").unwrap())
             .collect();
         assert_eq!(azimuths, ["-90", "90"]);
+        let query = asked[0].split_once('?').unwrap().1;
+        assert_eq!(query_param(query, "past_days").as_deref(), Some("0"));
+    }
+
+    #[tokio::test]
+    async fn solar_goes_back_in_time() {
+        let (apis, client) = fixture(false, |_| {}).await;
+        let text = solar_estimate(
+            &client,
+            &params(r#"{"place": "Paris", "days": 1, "arrays": "3:30:S", "past_days": 1}"#),
+        )
+        .await
+        .unwrap();
+        let out: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(out["days"][0]["past"], true);
+        assert!(out["days"][1].get("past").is_none());
+        let apis = apis.lock().unwrap();
+        let query = apis.asked("/v1/forecast")[0].split_once('?').unwrap().1;
+        assert_eq!(query_param(query, "past_days").as_deref(), Some("1"));
     }
 
     #[tokio::test]
@@ -844,6 +887,15 @@ mod tests {
         .await
         .unwrap_err();
         assert!(err.contains("tilt out of range"), "{err}");
+        for bad in [
+            r#"{"place": "Paris", "arrays": "3:30:0", "past_days": 91}"#,
+            r#"{"place": "Paris", "arrays": "3:30:0", "past_days": 30, "hourly": true}"#,
+        ] {
+            assert!(
+                solar_estimate(&client, &params(bad)).await.is_err(),
+                "{bad}"
+            );
+        }
         assert!(apis.lock().unwrap().requests.is_empty());
     }
 
