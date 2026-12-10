@@ -37,6 +37,13 @@ pub struct Config {
     pub models: Vec<String>,
     /// For each ensemble, the model names to try.
     pub ensembles: Vec<Vec<String>>,
+    /// `METEO_SOLAR_ARRAYS`: the user's solar panels, as `solar::parse_arrays` reads them.
+    pub solar_arrays: Option<String>,
+    /// `METEO_SOLAR_PERFORMANCE_RATIO`: share of the panels' rated output that reaches
+    /// the meter.
+    pub solar_ratio: f64,
+    /// `METEO_SOLAR_MAX_KW`: what the inverter lets through at most.
+    pub solar_max_kw: Option<f64>,
     pub user_agent: String,
     pub timeout_secs: u64,
 }
@@ -61,6 +68,14 @@ impl Config {
             ensembles: ensembles(
                 &var("METEO_ENSEMBLE_MODELS").unwrap_or_else(|| DEFAULT_ENSEMBLES.to_owned()),
             ),
+            solar_arrays: var("METEO_SOLAR_ARRAYS"),
+            solar_ratio: var("METEO_SOLAR_PERFORMANCE_RATIO")
+                .and_then(|v| v.parse::<f64>().ok())
+                .filter(|r| (0.1..=1.0).contains(r))
+                .unwrap_or(crate::solar::DEFAULT_PERFORMANCE_RATIO),
+            solar_max_kw: var("METEO_SOLAR_MAX_KW")
+                .and_then(|v| v.parse::<f64>().ok())
+                .filter(|kw| *kw > 0.0),
             user_agent: var("METEO_USER_AGENT")
                 .unwrap_or_else(|| concat!("mcp-meteo/", env!("CARGO_PKG_VERSION")).into()),
             timeout_secs: var("METEO_TIMEOUT_SECS")

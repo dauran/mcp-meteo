@@ -16,6 +16,7 @@ use serde_json::{Map, Value, json};
 use crate::client::{Api, ApiError, Client};
 use crate::forecast::{self, Ensemble};
 use crate::place::{self, Place};
+use crate::solar;
 use crate::vigilance;
 
 type ToolResult = Result<String, String>;
@@ -24,7 +25,9 @@ const INSTRUCTIONS: &str = "Weather forecasts cross-checked between several publ
 (Météo-France AROME/ARPEGE, DWD ICON, ECMWF IFS, NOAA GFS, UK Met Office, through \
 Open-Meteo). get_forecast gives the current conditions and one row per day, up to 7 days; \
 get_hourly gives the coming hours; get_alerts gives the official Météo-France vigilance \
-level of a French département. Each daily value comes as `value` (median of the models), \
+level of a French département; get_solar estimates what the user's solar panels will \
+produce (kWh per day, kW per hour), a rough figure that ignores shading and snow on the \
+panels and is least reliable under fog or low cloud. Each daily value comes as `value` (median of the models), \
 `models` (lowest and highest model) and, when ensembles answered, `p10_p90` (10th and 90th \
 percentiles of the ensemble members: a raw, uncalibrated range, usually a bit too narrow). \
 `rain_chance_pct` is the share of members (or models) giving at least 1 mm. `confidence` \
@@ -80,6 +83,26 @@ pub struct HourlyParams {
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct SolarParams {
+    /// A place name or coordinates "lat,lon". Default: the user's default place.
+    #[serde(default)]
+    pub place: Option<String>,
+    /// Number of days, today included: 1 to 7. Default: 3.
+    #[serde(default)]
+    pub days: Option<u32>,
+    /// When true, also return the daylight hours, one row per hour. Default: false.
+    #[serde(default)]
+    pub hourly: bool,
+    /// The panels, when they are not the user's configured ones: "[name:]kWp:tilt:azimuth"
+    /// for each array, comma-separated, e.g. "east:4.5:30:-90, west:4.5:30:90". Tilt in
+    /// degrees from horizontal; azimuth in degrees from south (east negative, west
+    /// positive) or a compass point (S, E, W, SE…). Default: the user's own panels.
+    #[serde(default)]
+    pub arrays: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AlertsParams {
     /// A French département number ("38", "2A"). Takes precedence over `place`.
     #[serde(default)]
@@ -123,6 +146,23 @@ impl MeteoServer {
         hourly(&self.client, &p).await
     }
 
+    /// Estimated output of solar panels at a place. `days`: one row per local day with
+    /// `kwh` (`value`: median of the models, `models`: lowest and highest), `by_array_kwh`,
+    /// `peak_kw` and `peak_time`. With `hourly`, `hourly.rows` gives `kw` (mean power over
+    /// the hour ending at `time`) and its range between models, daylight hours only.
+    /// The estimate is irradiance on each array's plane × peak power × `performance_ratio`,
+    /// capped at `max_kw` when the inverter's limit is configured. It ignores shading,
+    /// snow on the panels and the horizon: expect ±20 % on a clear day, more on a
+    /// changeable one, and too much sun under fog or low cloud.
+    #[tool(annotations(
+        title = "Solar production estimate",
+        read_only_hint = true,
+        open_world_hint = true
+    ))]
+    async fn get_solar(&self, Parameters(p): Parameters<SolarParams>) -> ToolResult {
+        solar_estimate(&self.client, &p).await
+    }
+
     /// Official Météo-France vigilance for a French département, `today` and `tomorrow`:
     /// `level` (green, yellow, orange, red) and, for each phenomenon at yellow or above
     /// (wind, rain_flood, thunderstorms, river_flood, snow_ice, heat_wave, extreme_cold,
@@ -157,8 +197,9 @@ pub async fn run(client: &Client, name: &str, arguments: &str) -> ToolResult {
         "get_forecast" => forecast(client, &parse(arguments)?).await,
         "get_hourly" => hourly(client, &parse(arguments)?).await,
         "get_alerts" => alerts(client, &parse(arguments)?).await,
+        "get_solar" => solar_estimate(client, &parse(arguments)?).await,
         other => Err(format!(
-            "unknown tool '{other}' (get_forecast, get_hourly, get_alerts)"
+            "unknown tool '{other}' (get_forecast, get_hourly, get_alerts, get_solar)"
         )),
     }
 }
@@ -337,6 +378,83 @@ pub async fn hourly(client: &Client, p: &HourlyParams) -> ToolResult {
     .to_string())
 }
 
+/// `get_solar`
+pub async fn solar_estimate(client: &Client, p: &SolarParams) -> ToolResult {
+    let days = p.days.unwrap_or(3);
+    if !(1..=7).contains(&days) {
+        return Err(format!("days: {days} is out of range (1 to 7)"));
+    }
+    let cfg = client.config();
+    let text = p
+        .arrays
+        .as_deref()
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+        .or(cfg.solar_arrays.as_deref())
+        .ok_or(
+            "no solar panels described: pass `arrays` (\"[name:]kWp:tilt:azimuth, …\"), or set \
+             METEO_SOLAR_ARRAYS (the extension's \"Solar panels\" setting)",
+        )?;
+    let arrays = solar::parse_arrays(text)?;
+    let place = place::resolve(client, p.place.as_deref()).await?;
+    let (lat, lon, days) = (place.lat_text(), place.lon_text(), days.to_string());
+    let models = cfg.models.join(",");
+
+    // The plane is a parameter of the request: one request per array.
+    let mut answers = Vec::new();
+    for array in &arrays {
+        let (tilt, azimuth) = (array.tilt.to_string(), array.azimuth.to_string());
+        let answer = client
+            .get(
+                Api::Forecast,
+                "/v1/forecast",
+                &[
+                    ("latitude", &lat),
+                    ("longitude", &lon),
+                    ("timezone", "auto"),
+                    ("forecast_days", &days),
+                    ("hourly", "global_tilted_irradiance"),
+                    ("tilt", &tilt),
+                    ("azimuth", &azimuth),
+                    ("models", &models),
+                ],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        if answer.get("hourly").is_none() {
+            return Err("Open-Meteo forecast: unexpected answer (no `hourly`)".into());
+        }
+        answers.push(answer);
+    }
+    let power: Vec<_> = arrays
+        .iter()
+        .zip(&answers)
+        .map(|(array, answer)| solar::array_power(&answer["hourly"], array, cfg.solar_ratio))
+        .collect();
+    let times = solar::hours(&answers[0]["hourly"]);
+    let (rows, table) = solar::estimate(&times, &arrays, &power, cfg.solar_max_kw, p.hourly);
+
+    let mut out = Map::new();
+    out.insert("place".into(), place_json(&place, &answers[0]));
+    out.insert(
+        "arrays".into(),
+        json!(arrays.iter().map(solar::Array::json).collect::<Vec<_>>()),
+    );
+    out.insert("performance_ratio".into(), json!(cfg.solar_ratio));
+    if let Some(max) = cfg.solar_max_kw {
+        out.insert("max_kw".into(), json!(max));
+    }
+    out.insert("days".into(), json!(rows));
+    if let Some(table) = table {
+        out.insert("hourly".into(), table);
+    }
+    out.insert(
+        "sources".into(),
+        json!({"models": forecast::models_present(&answers[0]["hourly"], "global_tilted_irradiance")}),
+    );
+    Ok(Value::Object(out).to_string())
+}
+
 /// The French département a place is in, `None` outside France.
 async fn department_of(client: &Client, place: &Place) -> Result<Option<String>, String> {
     if place.country.as_deref().is_some_and(|c| c != "FR") {
@@ -399,11 +517,13 @@ pub mod testing {
     use crate::client::Client;
     use crate::config::Config;
     use crate::mock::{self, Request, Response};
-    use crate::{forecast, vigilance};
+    use crate::{forecast, solar, vigilance};
 
     /// What the mock APIs answer, and what they were asked.
     pub struct Apis {
         pub forecast: Value,
+        /// What the forecast API answers when asked for a tilted plane.
+        pub irradiance: Value,
         /// Ensemble answers by model name; any other name is refused like Open-Meteo does.
         pub ensembles: Vec<(&'static str, Value)>,
         pub geocoding: Value,
@@ -427,6 +547,7 @@ pub mod testing {
                 .push(format!("{}?{}", request.path, request.query));
             let ok = |v: &Value| Response::json(200, &v.to_string());
             match request.path.as_str() {
+                "/v1/forecast" if request.param("tilt").is_some() => ok(&self.irradiance),
                 "/v1/forecast" => ok(&self.forecast),
                 "/v1/ensemble" => {
                     let model = request.param("models").unwrap_or_default();
@@ -454,6 +575,7 @@ pub mod testing {
     pub async fn fixture(key: bool, setup: impl FnOnce(&mut Apis)) -> (Arc<Mutex<Apis>>, Client) {
         let mut apis = Apis {
             forecast: forecast::fixtures::forecast(),
+            irradiance: solar::fixtures::irradiance(1.0),
             ensembles: vec![("ens_b", forecast::fixtures::ensemble(21))],
             geocoding: json!({"results": [
                 {"name": "Paris", "latitude": 48.85341, "longitude": 2.3488,
@@ -477,6 +599,9 @@ pub mod testing {
             default_place: None,
             models: vec!["a".into(), "b".into(), "c".into()],
             ensembles: vec![vec!["ens_a".into(), "ens_b".into()]],
+            solar_arrays: None,
+            solar_ratio: 0.8,
+            solar_max_kw: None,
             user_agent: "mcp-meteo/test".into(),
             timeout_secs: 5,
         };
@@ -670,6 +795,55 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err.contains("no Météo-France API key"), "{err}");
+        assert!(apis.lock().unwrap().requests.is_empty());
+    }
+
+    #[tokio::test]
+    async fn solar_asks_once_per_array() {
+        let (apis, client) = fixture(false, |_| {}).await;
+        let text = solar_estimate(
+            &client,
+            &params(r#"{"place": "Paris", "days": 2, "arrays": "east:2:30:E, west:2:30:W"}"#),
+        )
+        .await
+        .unwrap();
+        let out: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            out["arrays"][1],
+            json!({"name": "west", "kwp": 2.0, "tilt": 30.0, "azimuth": 90.0})
+        );
+        assert_eq!(out["performance_ratio"], 0.8);
+        // Both planes get the same irradiance from the mock: 3.2 kWh each for model a.
+        assert_eq!(
+            out["days"][0]["kwh"],
+            json!({"value": 4.8, "models": [3.2, 6.4]})
+        );
+        assert_eq!(out["sources"]["models"], json!(["a", "b"]));
+        assert!(out.get("hourly").is_none());
+        let apis = apis.lock().unwrap();
+        let asked = apis.asked("/v1/forecast");
+        assert_eq!(asked.len(), 2);
+        let azimuths: Vec<_> = asked
+            .iter()
+            .map(|r| query_param(r.split_once('?').unwrap().1, "azimuth").unwrap())
+            .collect();
+        assert_eq!(azimuths, ["-90", "90"]);
+    }
+
+    #[tokio::test]
+    async fn solar_needs_panels() {
+        let (apis, client) = fixture(false, |_| {}).await;
+        let err = solar_estimate(&client, &params(r#"{"place": "Paris"}"#))
+            .await
+            .unwrap_err();
+        assert!(err.contains("no solar panels described"), "{err}");
+        let err = solar_estimate(
+            &client,
+            &params(r#"{"place": "Paris", "arrays": "3:95:0"}"#),
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("tilt out of range"), "{err}");
         assert!(apis.lock().unwrap().requests.is_empty());
     }
 

@@ -7,6 +7,7 @@ mod forecast;
 mod mock;
 mod place;
 mod server;
+mod solar;
 mod util;
 mod vigilance;
 
@@ -40,6 +41,10 @@ const HELP: &str = concat!(
     "  METEOFRANCE_API_KEY    Météo-France API key, for the vigilance alerts only\n",
     "  METEO_MODELS           models to cross-check, comma-separated Open-Meteo names\n",
     "  METEO_ENSEMBLE_MODELS  ensembles, comma-separated; a|b tries a then b; none disables\n",
+    "  METEO_SOLAR_ARRAYS     solar panels for get_solar: \"[name:]kWp:tilt:azimuth, …\",\n",
+    "                         azimuth in degrees from south (east negative) or S, E, W…\n",
+    "  METEO_SOLAR_PERFORMANCE_RATIO  share of the rated output that is produced (0.8)\n",
+    "  METEO_SOLAR_MAX_KW     inverter limit, in kW (default: none)\n",
     "  METEO_TIMEOUT_SECS     HTTP timeout (default: 20)\n",
     "  METEO_USER_AGENT       User-Agent (default: mcp-meteo/<version>)\n",
     "  METEO_FORECAST_URL, METEO_ENSEMBLE_URL, METEO_GEOCODING_URL, METEO_GEO_FR_URL,\n",
