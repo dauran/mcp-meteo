@@ -1,6 +1,6 @@
 [package]
 name = "mcp-meteo"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Lightweight local MCP server for weather forecasts from public data: several models cross-checked through Open-Meteo, ensemble spreads and Météo-France vigilance alerts"
