@@ -1,6 +1,6 @@
 //! HTTP client for the public weather APIs the server reads:
 //!
-//! - Open-Meteo forecast, ensemble and geocoding APIs (no key, JSON);
+//! - Open-Meteo forecast, ensemble, previous runs and geocoding APIs (no key, JSON);
 //! - geo.api.gouv.fr, to find the French département of a point (no key);
 //! - the Météo-France vigilance API (`apikey` header).
 //!
@@ -45,18 +45,20 @@ pub type Result<T> = std::result::Result<T, ApiError>;
 pub enum Api {
     Forecast,
     Ensemble,
+    PreviousRuns,
     Geocoding,
     GeoFr,
     Vigilance,
 }
 
 impl Api {
-    pub const NAMES: &str = "forecast, ensemble, geocoding, geo-fr, vigilance";
+    pub const NAMES: &str = "forecast, ensemble, previous-runs, geocoding, geo-fr, vigilance";
 
     pub fn from_name(name: &str) -> Option<Self> {
         Some(match name {
             "forecast" => Api::Forecast,
             "ensemble" => Api::Ensemble,
+            "previous-runs" => Api::PreviousRuns,
             "geocoding" => Api::Geocoding,
             "geo-fr" => Api::GeoFr,
             "vigilance" => Api::Vigilance,
@@ -68,6 +70,7 @@ impl Api {
         match self {
             Api::Forecast => "Open-Meteo forecast",
             Api::Ensemble => "Open-Meteo ensemble",
+            Api::PreviousRuns => "Open-Meteo previous runs",
             Api::Geocoding => "Open-Meteo geocoding",
             Api::GeoFr => "geo.api.gouv.fr",
             Api::Vigilance => "Météo-France vigilance",
@@ -77,7 +80,7 @@ impl Api {
     /// How long an answer is reused.
     fn ttl(self) -> Duration {
         Duration::from_secs(match self {
-            Api::Forecast | Api::Vigilance => 10 * 60,
+            Api::Forecast | Api::PreviousRuns | Api::Vigilance => 10 * 60,
             Api::Ensemble => 30 * 60,
             Api::Geocoding | Api::GeoFr => 24 * 3600,
         })
@@ -116,6 +119,7 @@ impl Client {
         match api {
             Api::Forecast => &self.cfg.forecast_url,
             Api::Ensemble => &self.cfg.ensemble_url,
+            Api::PreviousRuns => &self.cfg.previous_runs_url,
             Api::Geocoding => &self.cfg.geocoding_url,
             Api::GeoFr => &self.cfg.geo_fr_url,
             Api::Vigilance => &self.cfg.vigilance_url,

@@ -49,7 +49,8 @@ const HELP: &str = concat!(
     "                         (default: the median of all of them)\n",
     "  METEO_TIMEOUT_SECS     HTTP timeout (default: 20)\n",
     "  METEO_USER_AGENT       User-Agent (default: mcp-meteo/<version>)\n",
-    "  METEO_FORECAST_URL, METEO_ENSEMBLE_URL, METEO_GEOCODING_URL, METEO_GEO_FR_URL,\n",
+    "  METEO_FORECAST_URL, METEO_ENSEMBLE_URL, METEO_PREVIOUS_RUNS_URL,\n",
+    "  METEO_GEOCODING_URL, METEO_GEO_FR_URL,\n",
     "  METEO_VIGILANCE_URL    base URLs of the APIs\n",
 );
 

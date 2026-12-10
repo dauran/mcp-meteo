@@ -109,10 +109,20 @@ pub fn parse_arrays(text: &str) -> Result<Vec<Array>, String> {
 /// Power of every model, hour by hour, in kW. `None` where a model has no value.
 type Power = Vec<(String, Vec<Option<f64>>)>;
 
+/// The irradiance variable to ask for: the latest run, or with `lead_days` the run
+/// issued that many days before each hour (Open-Meteo's previous runs API).
+pub fn irradiance_variable(lead_days: u32) -> String {
+    if lead_days == 0 {
+        "global_tilted_irradiance".into()
+    } else {
+        format!("global_tilted_irradiance_previous_day{lead_days}")
+    }
+}
+
 /// What one array gives according to each model, from the `hourly` block asked for with
-/// its tilt and azimuth.
-pub fn array_power(hourly: &Value, array: &Array, ratio: f64) -> Power {
-    series(hourly, "global_tilted_irradiance")
+/// its tilt and azimuth; `var` is the irradiance variable asked for.
+pub fn array_power(hourly: &Value, var: &str, array: &Array, ratio: f64) -> Power {
+    series(hourly, var)
         .into_iter()
         .map(|(model, values)| {
             let kw = values
@@ -325,6 +335,11 @@ pub mod fixtures {
     /// Two days of irradiance on a plane from two models; the second model stops after
     /// the first day.
     pub fn irradiance(scale: f64) -> Value {
+        irradiance_of("global_tilted_irradiance", scale)
+    }
+
+    /// The same, under another variable name.
+    pub fn irradiance_of(var: &str, scale: f64) -> Value {
         let time: Vec<String> = (0..48)
             .map(|h| format!("2026-03-{:02}T{:02}:00", 2 + h / 24, h % 24))
             .collect();
@@ -343,8 +358,11 @@ pub mod fixtures {
                 }
             })
             .collect();
-        json!({"elevation": 38.0, "timezone": "Europe/Paris", "hourly": {
-            "time": time, "global_tilted_irradiance_a": a, "global_tilted_irradiance_b": b}})
+        let mut hourly = serde_json::Map::new();
+        hourly.insert("time".into(), json!(time));
+        hourly.insert(format!("{var}_a"), json!(a));
+        hourly.insert(format!("{var}_b"), json!(b));
+        json!({"elevation": 38.0, "timezone": "Europe/Paris", "hourly": hourly})
     }
 }
 
@@ -392,10 +410,30 @@ mod tests {
         let power: Vec<Power> = arrays
             .iter()
             .zip(&answers)
-            .map(|(a, answer)| array_power(&answer["hourly"], a, 0.8))
+            .map(|(a, answer)| array_power(&answer["hourly"], "global_tilted_irradiance", a, 0.8))
             .collect();
         let times = hours(&answers[0]["hourly"]);
         estimate(&times, &arrays, &power, options)
+    }
+
+    #[test]
+    fn names_the_irradiance_of_a_previous_run() {
+        assert_eq!(irradiance_variable(0), "global_tilted_irradiance");
+        assert_eq!(
+            irradiance_variable(3),
+            "global_tilted_irradiance_previous_day3"
+        );
+        // The variable of a previous run is not read as a model of the latest one.
+        let answer = fixtures::irradiance_of("global_tilted_irradiance_previous_day1", 1.0);
+        let array = parse_arrays("2:30:S").unwrap().remove(0);
+        let power = array_power(
+            &answer["hourly"],
+            "global_tilted_irradiance_previous_day1",
+            &array,
+            0.8,
+        );
+        let models: Vec<&str> = power.iter().map(|(m, _)| m.as_str()).collect();
+        assert_eq!(models, ["a", "b"]);
     }
 
     #[test]

@@ -8,6 +8,8 @@ use std::env;
 
 pub const DEFAULT_FORECAST_URL: &str = "https://api.open-meteo.com";
 pub const DEFAULT_ENSEMBLE_URL: &str = "https://ensemble-api.open-meteo.com";
+/// Forecasts as they were issued one to seven days before (Open-Meteo "previous runs").
+pub const DEFAULT_PREVIOUS_RUNS_URL: &str = "https://previous-runs-api.open-meteo.com";
 pub const DEFAULT_GEOCODING_URL: &str = "https://geocoding-api.open-meteo.com";
 /// The French administrative geography API: which département a point is in.
 pub const DEFAULT_GEO_FR_URL: &str = "https://geo.api.gouv.fr";
@@ -27,6 +29,7 @@ pub const DEFAULT_ENSEMBLES: &str =
 pub struct Config {
     pub forecast_url: String,
     pub ensemble_url: String,
+    pub previous_runs_url: String,
     pub geocoding_url: String,
     pub geo_fr_url: String,
     pub vigilance_url: String,
@@ -62,6 +65,7 @@ impl Config {
         Self {
             forecast_url: url("METEO_FORECAST_URL", DEFAULT_FORECAST_URL),
             ensemble_url: url("METEO_ENSEMBLE_URL", DEFAULT_ENSEMBLE_URL),
+            previous_runs_url: url("METEO_PREVIOUS_RUNS_URL", DEFAULT_PREVIOUS_RUNS_URL),
             geocoding_url: url("METEO_GEOCODING_URL", DEFAULT_GEOCODING_URL),
             geo_fr_url: url("METEO_GEO_FR_URL", DEFAULT_GEO_FR_URL),
             vigilance_url: url("METEO_VIGILANCE_URL", DEFAULT_VIGILANCE_URL),

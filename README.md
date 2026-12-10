@@ -99,6 +99,12 @@ An hourly row is the mean power over the hour **ending** at `time`.
 mcp-meteo --tool get_solar '{"days": 1, "past_days": 30}'
 ```
 
+`lead_days` (1 to 7) answers the other question: how good was the forecast as it was issued the day before, or three days before? Instead of the latest run, each hour comes from the run issued that many days earlier (Open-Meteo's [previous runs API](https://open-meteo.com/en/docs/previous-runs-api)). With `past_days`, set against the real production, it gives the error of a forecast made 1, 2 or 3 days ahead without having to record anything day after day. Not every model keeps every lead: UK Met Office only answers for 1 day, and is left out beyond.
+
+```sh
+mcp-meteo --tool get_solar '{"days": 1, "past_days": 30, "lead_days": 1, "by_model": true}'
+```
+
 It is a rough figure, on purpose:
 
 - No shading, no horizon (a hill hiding the winter sun), no snow or frost on the panels.

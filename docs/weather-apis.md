@@ -42,6 +42,26 @@ Cross-checking is about **models**, not APIs: two providers relaying the same ru
 
 Units by default: °C, mm, km/h, WMO weather codes (`util::weather_label`).
 
+## Open-Meteo previous runs API
+
+`GET https://previous-runs-api.open-meteo.com/v1/forecast`
+
+| | |
+|---|---|
+| ✅ 2026-12-10 | Same parameters as the forecast API (`latitude`, `longitude`, `timezone=auto`, `forecast_days`, `past_days`, `hourly`, `models`, `tilt`, `azimuth`). A variable asked as `<variable>_previous_dayN` (N = 1 to 7) gives each hour as forecast by the run issued N days before it; with several models the series are named `<variable>_previous_dayN_<model>` |
+| ✅ 2026-12-10 | `global_tilted_irradiance_previous_dayN` is computed for the requested plane, like the bare variable. The bare variable on this API equals the forecast API's latest run (same daily sums in `get_solar`) |
+| ✅ 2026-12-10 | `past_days=60` with `previous_day3`: every hour answered for `icon_seamless` |
+| ✅ 2026-12-10 | `ukmo_seamless` answers `previous_day1` but only `null` for `previous_day2` and beyond; `icon_seamless`, `meteofrance_seamless`, `ecmwf_ifs025` and `gfs_seamless` answer up to `previous_day3` at least |
+| 🔍 | How far back the archive goes for each model (documented from 2024 for most of them) |
+
+To check:
+
+```sh
+mcp-meteo --call previous-runs /v1/forecast latitude=45.76 longitude=4.84 timezone=auto \
+  past_days=1 forecast_days=1 hourly=global_tilted_irradiance_previous_day2 tilt=30 azimuth=0 \
+  models=icon_seamless,ukmo_seamless | head -40
+```
+
 ## Open-Meteo ensemble API
 
 `GET https://ensemble-api.open-meteo.com/v1/ensemble`

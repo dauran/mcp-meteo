@@ -94,6 +94,13 @@ pub struct SolarParams {
     /// compare with what the panels really produced. Default: 0.
     #[serde(default)]
     pub past_days: Option<u32>,
+    /// 1 to 7: instead of the models' latest run, the forecast each of them issued that
+    /// many days before each hour (Open-Meteo's previous runs). With `past_days`, set
+    /// against the real production, it shows how reliable a forecast made 1, 2 or 3 days
+    /// ahead is. Not every model keeps every lead (UK Met Office: 1 day): those answer
+    /// `null`. Default: 0, the latest run.
+    #[serde(default)]
+    pub lead_days: Option<u32>,
     /// When true, also return the daylight hours, one row per hour (at most 30 past
     /// days). Default: false.
     #[serde(default)]
@@ -167,7 +174,8 @@ impl MeteoServer {
     /// changeable one, and too much sun under fog or low cloud. With `past_days`, the
     /// rows marked `past` are the models' latest computation of those days, not the
     /// forecast as it was issued, and not a measurement: set against the real production,
-    /// they show the bias of the estimate and help choose the performance ratio.
+    /// they show the bias of the estimate and help choose the performance ratio. With
+    /// `lead_days`, they are the forecast as it was issued that many days before.
     #[tool(annotations(
         title = "Solar production estimate",
         read_only_hint = true,
@@ -405,6 +413,15 @@ pub async fn solar_estimate(client: &Client, p: &SolarParams) -> ToolResult {
     if p.hourly && past > 30 {
         return Err("hourly rows go back 30 days at most: lower past_days or drop hourly".into());
     }
+    let lead = p.lead_days.unwrap_or(0);
+    if lead > 7 {
+        return Err(format!("lead_days: {lead} is out of range (0 to 7)"));
+    }
+    let (api, var) = if lead == 0 {
+        (Api::Forecast, solar::irradiance_variable(0))
+    } else {
+        (Api::PreviousRuns, solar::irradiance_variable(lead))
+    };
     let cfg = client.config();
     let text = p
         .arrays
@@ -435,7 +452,7 @@ pub async fn solar_estimate(client: &Client, p: &SolarParams) -> ToolResult {
         let (tilt, azimuth) = (array.tilt.to_string(), array.azimuth.to_string());
         let answer = client
             .get(
-                Api::Forecast,
+                api,
                 "/v1/forecast",
                 &[
                     ("latitude", &lat),
@@ -443,7 +460,7 @@ pub async fn solar_estimate(client: &Client, p: &SolarParams) -> ToolResult {
                     ("timezone", "auto"),
                     ("forecast_days", &days),
                     ("past_days", &past_days),
-                    ("hourly", "global_tilted_irradiance"),
+                    ("hourly", &var),
                     ("tilt", &tilt),
                     ("azimuth", &azimuth),
                     ("models", &models),
@@ -452,14 +469,14 @@ pub async fn solar_estimate(client: &Client, p: &SolarParams) -> ToolResult {
             .await
             .map_err(|e| e.to_string())?;
         if answer.get("hourly").is_none() {
-            return Err("Open-Meteo forecast: unexpected answer (no `hourly`)".into());
+            return Err("Open-Meteo: unexpected answer (no `hourly`)".into());
         }
         answers.push(answer);
     }
     let power: Vec<_> = arrays
         .iter()
         .zip(&answers)
-        .map(|(array, answer)| solar::array_power(&answer["hourly"], array, cfg.solar_ratio))
+        .map(|(array, answer)| solar::array_power(&answer["hourly"], &var, array, cfg.solar_ratio))
         .collect();
     let times = solar::hours(&answers[0]["hourly"]);
     let (rows, table) = solar::estimate(
@@ -481,6 +498,9 @@ pub async fn solar_estimate(client: &Client, p: &SolarParams) -> ToolResult {
         "arrays".into(),
         json!(arrays.iter().map(solar::Array::json).collect::<Vec<_>>()),
     );
+    if lead > 0 {
+        out.insert("lead_days".into(), json!(lead));
+    }
     out.insert("performance_ratio".into(), json!(cfg.solar_ratio));
     out.insert(
         "value_from".into(),
@@ -495,7 +515,7 @@ pub async fn solar_estimate(client: &Client, p: &SolarParams) -> ToolResult {
     }
     out.insert(
         "sources".into(),
-        json!({"models": forecast::models_present(&answers[0]["hourly"], "global_tilted_irradiance")}),
+        json!({"models": forecast::models_present(&answers[0]["hourly"], &var)}),
     );
     Ok(Value::Object(out).to_string())
 }
@@ -592,7 +612,14 @@ pub mod testing {
                 .push(format!("{}?{}", request.path, request.query));
             let ok = |v: &Value| Response::json(200, &v.to_string());
             match request.path.as_str() {
-                "/v1/forecast" if request.param("tilt").is_some() => ok(&self.irradiance),
+                "/v1/forecast" if request.param("tilt").is_some() => {
+                    let var = request.param("hourly").unwrap_or_default();
+                    if var == "global_tilted_irradiance" {
+                        ok(&self.irradiance)
+                    } else {
+                        ok(&solar::fixtures::irradiance_of(&var, 0.5))
+                    }
+                }
                 "/v1/forecast" => ok(&self.forecast),
                 "/v1/ensemble" => {
                     let model = request.param("models").unwrap_or_default();
@@ -637,6 +664,7 @@ pub mod testing {
         let cfg = Config {
             forecast_url: base.clone(),
             ensemble_url: base.clone(),
+            previous_runs_url: base.clone(),
             geocoding_url: base.clone(),
             geo_fr_url: base.clone(),
             vigilance_url: base,
@@ -898,6 +926,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn solar_reads_a_previous_run() {
+        let (apis, client) = fixture(false, |_| {}).await;
+        let text = solar_estimate(
+            &client,
+            &params(
+                r#"{"place": "Paris", "days": 1, "arrays": "2:30:S", "past_days": 1,
+                    "lead_days": 3, "by_model": true}"#,
+            ),
+        )
+        .await
+        .unwrap();
+        let out: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(out["lead_days"], 3);
+        // The mock's previous run is half the latest one: 1.6 kWh for model a.
+        assert_eq!(out["days"][0]["by_model_kwh"], json!({"a": 1.6, "b": 0.8}));
+        assert_eq!(out["days"][0]["past"], true);
+        assert_eq!(out["sources"]["models"], json!(["a", "b"]));
+        {
+            let apis = apis.lock().unwrap();
+            let query = apis.asked("/v1/forecast")[0].split_once('?').unwrap().1;
+            assert_eq!(
+                query_param(query, "hourly").as_deref(),
+                Some("global_tilted_irradiance_previous_day3")
+            );
+            assert_eq!(query_param(query, "past_days").as_deref(), Some("1"));
+        }
+        // Without lead_days, nothing changes.
+        let text = solar_estimate(
+            &client,
+            &params(r#"{"place": "Paris", "days": 1, "arrays": "2:30:S"}"#),
+        )
+        .await
+        .unwrap();
+        assert!(
+            serde_json::from_str::<Value>(&text)
+                .unwrap()
+                .get("lead_days")
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
     async fn solar_needs_panels() {
         let (apis, client) = fixture(false, |_| {}).await;
         let err = solar_estimate(&client, &params(r#"{"place": "Paris"}"#))
@@ -914,6 +984,7 @@ mod tests {
         for bad in [
             r#"{"place": "Paris", "arrays": "3:30:0", "past_days": 91}"#,
             r#"{"place": "Paris", "arrays": "3:30:0", "past_days": 31, "hourly": true}"#,
+            r#"{"place": "Paris", "arrays": "3:30:0", "lead_days": 8}"#,
         ] {
             assert!(
                 solar_estimate(&client, &params(bad)).await.is_err(),
