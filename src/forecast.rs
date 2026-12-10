@@ -16,11 +16,13 @@ use serde_json::{Map, Value, json};
 use crate::util::{median, modal_weather, quantile, round1, sorted, weekday};
 
 pub const DAILY: &str = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,\
-                         wind_gusts_10m_max,sunrise,sunset";
+                         wind_gusts_10m_max,sunrise,sunset,sunshine_duration,\
+                         shortwave_radiation_sum,cloud_cover_mean";
 pub const CURRENT: &str = "temperature_2m,relative_humidity_2m,apparent_temperature,\
                            precipitation,weather_code,cloud_cover,wind_speed_10m,\
                            wind_direction_10m,wind_gusts_10m";
-pub const HOURLY: &str = "temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m,weather_code";
+pub const HOURLY: &str = "temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m,weather_code,\
+                          cloud_cover,shortwave_radiation";
 pub const ENSEMBLE_HOURLY: &str = "temperature_2m,precipitation,wind_gusts_10m";
 
 /// Members needed before percentiles mean anything.
@@ -57,7 +59,7 @@ fn column(block: &Value, var: &str, index: usize) -> Vec<f64> {
         .collect()
 }
 
-fn times(block: &Value) -> Vec<&str> {
+pub fn times(block: &Value) -> Vec<&str> {
     block
         .get("time")
         .and_then(Value::as_array)
@@ -294,6 +296,22 @@ pub fn days(daily: &Value, ensembles: &[Ensemble]) -> Vec<Value> {
                 day.insert("rain_chance_pct".into(), json!(pct.round() as i64));
             }
             day.insert("gusts_kmh".into(), metric(&det.gusts, &ens.gusts));
+            // What the sky lets through: models only, the ensembles are not asked for it.
+            let scaled = |var: &str, factor: f64| -> Vec<f64> {
+                column(daily, var, i).iter().map(|v| v * factor).collect()
+            };
+            for (key, var, factor) in [
+                ("cloud_cover_pct", "cloud_cover_mean", 1.0),
+                // Seconds → hours.
+                ("sunshine_h", "sunshine_duration", 1.0 / 3600.0),
+                // MJ/m² → kWh/m², on a horizontal surface.
+                ("solar_kwh_m2", "shortwave_radiation_sum", 1.0 / 3.6),
+            ] {
+                let value = metric(&scaled(var, factor), &[]);
+                if !value.is_null() {
+                    day.insert(key.into(), value);
+                }
+            }
             let (label, unsure) = confidence(&det, &ens);
             day.insert("confidence".into(), json!(label));
             if !unsure.is_empty() {
@@ -341,7 +359,7 @@ pub fn now(current: &Value) -> Option<Value> {
     Some(Value::Object(m))
 }
 
-pub const HOURLY_COLUMNS: [&str; 9] = [
+pub const HOURLY_COLUMNS: [&str; 11] = [
     "time",
     "temp_c",
     "temp_range",
@@ -351,11 +369,14 @@ pub const HOURLY_COLUMNS: [&str; 9] = [
     "gusts_kmh",
     "gusts_range",
     "weather",
+    "cloud_pct",
+    "sun_w_m2",
 ];
 
 /// Rows of `step` hours out of the `hourly` block of a multi-model answer. Each model is
 /// summed up over the row first (mean temperature and wind, rain total, strongest gust),
-/// then the models are compared: median, and `[min, max]` as the range.
+/// then the models are compared: median, and `[min, max]` as the range. `cloud_pct` and
+/// `sun_w_m2` (irradiance on a horizontal surface, mean of the hour before) are medians.
 pub fn hourly_rows(hourly: &Value, step: usize) -> Vec<Value> {
     let times = times(hourly);
     let step = step.max(1);
@@ -414,6 +435,12 @@ pub fn hourly_rows(hourly: &Value, step: usize) -> Vec<Value> {
                 value(&gusts),
                 range(&gusts),
                 modal_weather(&codes),
+                value(&per_model("cloud_cover", &mean))
+                    .as_f64()
+                    .map(f64::round),
+                value(&per_model("shortwave_radiation", &mean))
+                    .as_f64()
+                    .map(f64::round),
             ])
         })
         .collect()
@@ -456,7 +483,12 @@ pub mod fixtures {
                 "wind_gusts_10m_max_a": [9.4, 45.7, 43.6], "wind_gusts_10m_max_b": [19.4, 27.4, 22.3],
                 "wind_gusts_10m_max_c": [10.8, 34.9, null],
                 "sunrise_a": ["2026-03-02T07:28", "2026-03-03T07:26", "2026-03-04T07:24"],
-                "sunset_a": ["2026-03-02T18:34", "2026-03-03T18:36", "2026-03-04T18:37"]
+                "sunset_a": ["2026-03-02T18:34", "2026-03-03T18:36", "2026-03-04T18:37"],
+                "sunshine_duration_a": [3600.0, 18000.0, 27000.0],
+                "sunshine_duration_b": [0.0, 7200.0, 30600.0],
+                "shortwave_radiation_sum_a": [3.6, 9.0, 12.6],
+                "shortwave_radiation_sum_b": [1.8, 5.4, 14.4],
+                "cloud_cover_mean_a": [100, 69, 36], "cloud_cover_mean_b": [100, 94, 27]
             }
         })
     }
@@ -527,6 +559,18 @@ mod tests {
         assert_eq!(d0["models"], 3);
         assert_eq!(d0["sunrise"], "07:28");
         assert_eq!(d0["confidence"], "high");
+        assert_eq!(
+            d0["cloud_cover_pct"],
+            json!({"value": 100.0, "models": [100.0, 100.0]})
+        );
+        assert_eq!(
+            d0["sunshine_h"],
+            json!({"value": 0.5, "models": [0.0, 1.0]})
+        );
+        assert_eq!(
+            d0["solar_kwh_m2"],
+            json!({"value": 0.8, "models": [0.5, 1.0]})
+        );
         assert!(d0.get("members").is_none());
         // Day 2: one model dry, two wet; minima 5 °C apart.
         let d1 = &days[1];
@@ -594,7 +638,9 @@ mod tests {
             "precipitation_a": [0.0, 0.2, 0.0], "precipitation_b": [0.2, 0.2, null],
             "wind_speed_10m_a": [4.0, 6.0, 5.0], "wind_speed_10m_b": [2.0, 2.0, null],
             "wind_gusts_10m_a": [6.0, 16.0, 9.0], "wind_gusts_10m_b": [10.0, 9.0, null],
-            "weather_code_a": [51, 51, 3], "weather_code_b": [51, 61, null]
+            "weather_code_a": [51, 51, 3], "weather_code_b": [51, 61, null],
+            "cloud_cover_a": [100, 90, 40], "cloud_cover_b": [80, 70, null],
+            "shortwave_radiation_a": [120.0, 60.0, 0.0], "shortwave_radiation_b": [80.0, 20.0, null]
         });
         let rows = hourly_rows(&hourly, 2);
         assert_eq!(rows.len(), 2);
@@ -609,7 +655,9 @@ mod tests {
                 3.5,
                 13.0,
                 [10.0, 16.0],
-                "drizzle"
+                "drizzle",
+                85.0,
+                70.0
             ])
         );
         // Only model `a` covers the last, shorter row.
@@ -624,7 +672,9 @@ mod tests {
                 5.0,
                 9.0,
                 null,
-                "overcast"
+                "overcast",
+                40.0,
+                0.0
             ])
         );
         assert_eq!(hourly_rows(&hourly, 1).len(), 3);
