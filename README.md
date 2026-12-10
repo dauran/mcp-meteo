@@ -5,7 +5,7 @@ A small, local [MCP](https://modelcontextprotocol.io) server for **weather forec
 - Forecasts: [Open-Meteo](https://open-meteo.com/), which serves the open data of the national weather services (Météo-France AROME and ARPEGE, DWD ICON, ECMWF IFS, NOAA GFS, UK Met Office…) as JSON, without an account.
 - Alerts: the official [Météo-France vigilance](https://vigilance.meteofrance.fr/) of French départements, from the [Météo-France API portal](https://portail-api.meteofrance.fr/) (free key).
 
-> 🚧 **Work in progress.** Every call has run against the real APIs. What has not been seen yet is a vigilance above green (phenomena and their time slots are read as documented): [`docs/weather-apis.md`](docs/weather-apis.md) marks what is verified (✅) and what is not (🔍).
+> 🚧 **Work in progress.** Every call has run against the real APIs, the vigilance on a département at yellow. Orange and red levels, coasts and most phenomena are read as documented: [`docs/weather-apis.md`](docs/weather-apis.md) marks what is verified (✅) and what is not (🔍).
 
 ## Tools
 
