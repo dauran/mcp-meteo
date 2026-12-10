@@ -1,23 +1,11 @@
 //! mcp-meteo: a small local MCP server (stdio) for weather forecasts from public data.
 
-mod client;
-mod config;
-mod forecast;
-#[cfg(test)]
-mod mock;
-mod place;
-mod server;
-mod solar;
-mod util;
-mod vigilance;
-
-use rmcp::{ServiceExt, transport::stdio};
-
-use crate::{
+use mcp_meteo::{
     client::{Api, Client},
     config::Config,
-    server::{ForecastParams, MeteoServer},
+    server::{self, ForecastParams, MeteoServer},
 };
+use rmcp::{ServiceExt, transport::stdio};
 
 const HELP: &str = concat!(
     "mcp-meteo ",

@@ -1,4 +1,6 @@
-//! Runtime configuration, read once from the environment.
+//! Runtime configuration. The binary reads it once from the environment
+//! (`Config::from_env`); a host that embeds the library starts from `Config::default()`
+//! and sets the fields itself.
 //!
 //! Nothing is required. A default place and a Météo-France API key are optional, and both
 //! stay out of the repository: they come from the environment (in Claude Desktop, from the
@@ -52,6 +54,31 @@ pub struct Config {
     pub solar_model: Option<String>,
     pub user_agent: String,
     pub timeout_secs: u64,
+}
+
+impl Default for Config {
+    /// The settings of a server started with an empty environment: no default place, no
+    /// key, no panels.
+    fn default() -> Self {
+        Self {
+            forecast_url: DEFAULT_FORECAST_URL.to_owned(),
+            ensemble_url: DEFAULT_ENSEMBLE_URL.to_owned(),
+            previous_runs_url: DEFAULT_PREVIOUS_RUNS_URL.to_owned(),
+            geocoding_url: DEFAULT_GEOCODING_URL.to_owned(),
+            geo_fr_url: DEFAULT_GEO_FR_URL.to_owned(),
+            vigilance_url: DEFAULT_VIGILANCE_URL.to_owned(),
+            meteofrance_api_key: None,
+            default_place: None,
+            models: list(DEFAULT_MODELS),
+            ensembles: ensembles(DEFAULT_ENSEMBLES),
+            solar_arrays: None,
+            solar_ratio: crate::solar::DEFAULT_PERFORMANCE_RATIO,
+            solar_max_kw: None,
+            solar_model: None,
+            user_agent: concat!("mcp-meteo/", env!("CARGO_PKG_VERSION")).into(),
+            timeout_secs: 20,
+        }
+    }
 }
 
 impl Config {
@@ -132,6 +159,15 @@ fn var(name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_is_the_empty_environment() {
+        let cfg = Config::default();
+        assert_eq!(cfg.models.len(), 5);
+        assert_eq!(cfg.ensembles.len(), 2);
+        assert!(cfg.default_place.is_none() && cfg.meteofrance_api_key.is_none());
+        assert_eq!(cfg.forecast_url, DEFAULT_FORECAST_URL);
+    }
 
     #[test]
     fn parses_ensemble_alternatives() {

@@ -15,4 +15,5 @@ Local stdio MCP server (Rust, rmcp) for weather forecasts from public data: seve
 - A tool is only built on an endpoint once its real answer has been seen with `--call`.
 - Be a polite client: answers are cached in memory (10 min forecasts and vigilance, 30 min ensembles, a day for geocoding).
 - A new tool goes in `server.rs` (router and `run`), in `mcpb/manifest.json` and in the README table.
+- The crate is a library (`lib.rs`) and a binary: `main.rs` only holds the CLI and the stdio transport. The library never reads the environment on its own (`Config::from_env` is the binary's; a host starts from `Config::default()`).
 - Before committing: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test`.

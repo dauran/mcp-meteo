@@ -12,7 +12,7 @@ A small, local [MCP](https://modelcontextprotocol.io) server for **weather forec
 | Tool | What it returns |
 |---|---|
 | `get_forecast` | Current conditions, then one row per day (1 to 7): weather, min and max temperature, rain, gusts, chance of rain, cloud cover, hours of sunshine, solar energy on the ground, confidence, sunrise and sunset. With a Météo-France key and a place in France, the vigilance of the département comes along |
-| `get_hourly` | The coming hours (1 to 72) in rows of 1 to 6 hours: temperature, rain, wind, gusts, weather, with the range of the models, cloud cover and solar irradiance |
+| `get_hourly` | The coming hours (1 to 168) in rows of 1 to 6 hours: temperature, rain, wind, gusts, weather, with the range of the models, cloud cover and solar irradiance |
 | `get_solar` | Rough estimate of what solar panels will produce: kWh per day with the range between models, peak power and, on request, kW hour by hour. See [Solar panels](#solar-panels) |
 | `get_alerts` | Vigilance level of a French département today and tomorrow, with the phenomena at yellow or above and their time slots. **Needs a Météo-France API key** |
 
@@ -207,6 +207,23 @@ mcp-meteo --tool get_hourly '{"place": "45.76, 4.84", "hours": 12}'
 mcp-meteo --tool get_alerts '{"place": "Brest"}'
 mcp-meteo --call forecast /v1/forecast latitude=48.85 longitude=2.35 current=temperature_2m
 ```
+
+## Use it as a library
+
+The crate is also a library (`mcp_meteo`): the same client and tools, without the stdio transport. A host such as an app builds the configuration itself and runs the tools by name:
+
+```rust
+use mcp_meteo::{client::Client, config::Config, server};
+
+let client = Client::new(Config {
+    default_place: Some("Lyon".into()),
+    solar_arrays: Some("roof:6:30:S".into()),
+    ..Config::default()
+})?;
+let json = server::run(&client, "get_solar", r#"{"days": 3, "hourly": true}"#).await?;
+```
+
+Nothing is read from the environment on that path.
 
 ## Configuration
 
