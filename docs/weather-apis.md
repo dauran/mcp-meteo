@@ -43,10 +43,11 @@ Units by default: °C, mm, km/h, WMO weather codes (`util::weather_label`).
 
 | | |
 |---|---|
-| 🔍 | Same parameters as the forecast API. The documentation's example uses `models=dwd_icon_seamless_eps` |
-| 🔍 | Model names changed over time (`icon_seamless` → `dwd_icon_seamless_eps`; for ECMWF, `ecmwf_ifs025` or `ecmwf_ifs025_ensemble`). The server tries the names of `METEO_ENSEMBLE_MODELS` in order and keeps the first one that is not refused with HTTP 400. `--check` shows in `sources.ensembles` which one answered: once known, set the variable to it to save a request |
-| 🔍 | Members are separate series: the bare variable is the control run, `<variable>_member01`… the perturbed ones |
-| 🔍 | The server asks for `hourly` values (`temperature_2m`, `precipitation`, `wind_gusts_10m`) and sums each member up per local day itself (`forecast::Ensemble`), rather than relying on `daily`, which the documentation describes in one place and not in another |
+| ✅ 2026-12-10 | Same parameters as the forecast API: `latitude`, `longitude`, `timezone=auto`, `forecast_days`, `hourly`, `models` |
+| ✅ 2026-12-10 | `models=ecmwf_ifs025_ensemble` answers with 51 series per variable, `models=dwd_icon_seamless_eps` with 40 (first run of `--check`). These are the first names of `METEO_ENSEMBLE_MODELS`; the older ones (`ecmwf_ifs025`, `icon_seamless`) stay as fallbacks, tried only after an HTTP 400 |
+| ✅ 2026-12-10 | Every member is its own `hourly` series whose name starts with the variable (`forecast::series` finds all of them); summed up per local day by the server, they give percentiles consistent with the deterministic models |
+| 🔍 | Exact names of the series: the bare variable for the control run, `<variable>_member01`… for the perturbed ones (read by prefix, so not relied upon) |
+| 🔍 | `daily` on this API: the documentation describes it in one place and not in another, hence the `hourly` values and the server's own daily sums (`forecast::Ensemble`) |
 | 🔍 | IFS ENS is 3-hourly at the source; Open-Meteo interpolates to hourly |
 
 Each ensemble is asked for separately, so an unknown name or an outage only costs that ensemble: the forecast still comes, with a note in `sources.notes`.

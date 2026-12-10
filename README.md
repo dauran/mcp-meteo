@@ -5,7 +5,7 @@ A small, local [MCP](https://modelcontextprotocol.io) server for **weather forec
 - Forecasts: [Open-Meteo](https://open-meteo.com/), which serves the open data of the national weather services (Météo-France AROME and ARPEGE, DWD ICON, ECMWF IFS, NOAA GFS, UK Met Office…) as JSON, without an account.
 - Alerts: the official [Météo-France vigilance](https://vigilance.meteofrance.fr/) of French départements, from the [Météo-France API portal](https://portail-api.meteofrance.fr/) (free key).
 
-> 🚧 **Work in progress.** The forecast and geocoding calls are built on answers seen from the real APIs. The ensemble and vigilance calls are built from their documentation and have not been run against the real services yet: [`docs/weather-apis.md`](docs/weather-apis.md) marks what is verified (✅) and what is not (🔍).
+> 🚧 **Work in progress.** The forecast, ensemble and geocoding calls have run against the real APIs. The vigilance call is built from its documentation and has not been run against the real service yet: [`docs/weather-apis.md`](docs/weather-apis.md) marks what is verified (✅) and what is not (🔍).
 
 ## Tools
 
