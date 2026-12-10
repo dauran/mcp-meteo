@@ -33,7 +33,8 @@ names what they disagree on: say so when it is not high, and give ranges rather 
 figures. Beyond 3 days, trust the trend more than the figures. `place` is a name (\"City\" \
 or \"City, CC\") or \"lat,lon\"; without one, the user's default place is used. Check \
 `place` in the answer: a name may have matched another town (`other_matches`). Temperatures \
-are in °C, rain in mm, wind in km/h, times local to the place.";
+are in °C, rain in mm, wind in km/h, times local to the place, except the vigilance \
+slots, which are in UTC (they end in Z).";
 
 #[derive(Clone)]
 pub struct MeteoServer {
@@ -126,7 +127,7 @@ impl MeteoServer {
     /// `level` (green, yellow, orange, red) and, for each phenomenon at yellow or above
     /// (wind, rain_flood, thunderstorms, river_flood, snow_ice, heat_wave, extreme_cold,
     /// avalanches, coastal_waves), its level and time slots. `coast` is the same for the
-    /// département's shoreline. Needs a Météo-France API key.
+    /// département's shoreline. Times are in UTC. Needs a Météo-France API key.
     #[tool(annotations(
         title = "Weather alerts (France)",
         read_only_hint = true,
