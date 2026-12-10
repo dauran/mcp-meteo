@@ -81,6 +81,7 @@ mcp-meteo --tool get_solar '{"place": "Lyon", "days": 3, "hourly": true}'
 | `azimuth` | Degrees from south: 0 south, -90 east, 90 west, 180 north; or `S`, `E`, `W`, `SE`, `SW`… |
 | `METEO_SOLAR_PERFORMANCE_RATIO` | Share of the rated output that is really produced, all losses together. Default 0.8; compare a few clear days with the inverter's figures and adjust |
 | `METEO_SOLAR_MAX_KW` | What the inverter lets through, if it is smaller than the panels |
+| `METEO_SOLAR_MODEL` | The model the value comes from, instead of the median of all of them. The range still spans every model |
 
 ```json
 {"arrays":[{"name":"east","kwp":4.5,"tilt":30.0,"azimuth":-90.0},{"name":"west","kwp":4.5,"tilt":30.0,"azimuth":90.0}],
@@ -104,6 +105,8 @@ It is a rough figure, on purpose:
 - No effect of the panels' temperature: the performance ratio is the same in January and in July.
 - Fog and low cloud in valleys are what weather models get most wrong, usually by forecasting sun that does not come. The range between models shows part of that doubt, not all of it.
 - Count on ±20 % on a clear day, and much more on a changeable one.
+
+Models are not equally good everywhere. Run `get_solar` with `past_days` and `by_model` against a few weeks of real production: on one hilly site in winter, one model was within 4 % over twenty days while another forecast 70 % too much, and the median did worse than the best model alone. `METEO_SOLAR_MODEL` names the one to trust; the range between all of them stays as the measure of doubt.
 
 ## Models
 
@@ -165,7 +168,7 @@ METEOFRANCE_API_KEY=… mcp-meteo --tool get_alerts '{"department": "69"}'
 open target/mcp-meteo.mcpb
 ```
 
-Claude Desktop shows an install dialog with optional settings: **Default place**, **Météo-France API key** and, for `get_solar`, **Solar panels**, **Performance ratio** and **Inverter limit**. Update the extension by re-running the script and opening the new bundle.
+Claude Desktop shows an install dialog with optional settings: **Default place**, **Météo-France API key** and, for `get_solar`, **Solar panels**, **Performance ratio**, **Inverter limit** and **Solar model**. Update the extension by re-running the script and opening the new bundle.
 
 ### Claude Desktop: manual config
 
@@ -210,6 +213,7 @@ mcp-meteo --call forecast /v1/forecast latitude=48.85 longitude=2.35 current=tem
 | `METEO_SOLAR_ARRAYS` | none | The panels `get_solar` estimates: `[name:]kWp:tilt:azimuth`, comma-separated |
 | `METEO_SOLAR_PERFORMANCE_RATIO` | 0.8 | See [Solar panels](#solar-panels) |
 | `METEO_SOLAR_MAX_KW` | none | Inverter limit, in kW |
+| `METEO_SOLAR_MODEL` | none | Model `get_solar` takes its value from |
 | `METEO_TIMEOUT_SECS` | 20 | HTTP timeout |
 
 ## Data and licences

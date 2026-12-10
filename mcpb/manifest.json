@@ -3,7 +3,7 @@
   "manifest_version": "0.3",
   "name": "mcp-meteo",
   "display_name": "Météo",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Weather forecasts cross-checked between public models, with a confidence level, a solar production estimate and Météo-France vigilance alerts.",
   "long_description": "Local MCP server for weather forecasts built on public data. Through Open-Meteo, it compares several models for the same place (Météo-France AROME/ARPEGE, DWD ICON, ECMWF IFS, NOAA GFS, UK Met Office) and reads ensemble forecasts, so that each figure (temperatures, rain, gusts) comes with the range of the models, the 10th–90th percentiles of the ensemble members and a confidence level. It can estimate what solar panels will produce from the irradiance forecast on their plane. It also gives the official Météo-France vigilance level of a French département, which needs a free Météo-France API key. No account is needed for the forecasts. Coordinates are rounded to about a kilometre before being sent.",
   "author": {
@@ -35,7 +35,8 @@
         "METEOFRANCE_API_KEY": "${user_config.meteofrance_api_key}",
         "METEO_SOLAR_ARRAYS": "${user_config.solar_arrays}",
         "METEO_SOLAR_PERFORMANCE_RATIO": "${user_config.solar_performance_ratio}",
-        "METEO_SOLAR_MAX_KW": "${user_config.solar_max_kw}"
+        "METEO_SOLAR_MAX_KW": "${user_config.solar_max_kw}",
+        "METEO_SOLAR_MODEL": "${user_config.solar_model}"
       }
     }
   },
@@ -92,6 +93,12 @@
       "type": "string",
       "title": "Inverter limit (kW)",
       "description": "Optional: the most the inverter lets through, in kW.",
+      "required": false
+    },
+    "solar_model": {
+      "type": "string",
+      "title": "Solar model",
+      "description": "Optional: the weather model the production estimate takes its value from, instead of the median of all of them. An Open-Meteo name: icon_seamless, meteofrance_seamless, ecmwf_ifs025, gfs_seamless, ukmo_seamless. Pick the one that proved closest to your real production.",
       "required": false
     }
   }
