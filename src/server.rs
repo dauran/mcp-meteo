@@ -73,7 +73,7 @@ pub struct HourlyParams {
     /// Default: the user's default place.
     #[serde(default)]
     pub place: Option<String>,
-    /// Number of hours from now: 1 to 72. Default: 24.
+    /// Number of hours from now: 1 to 168 (7 days). Default: 24.
     #[serde(default)]
     pub hours: Option<u32>,
     /// Size of a row in hours, 1 to 6. Default: 1 up to 24 hours, 2 up to 48, 3 beyond.
@@ -358,8 +358,8 @@ async fn ensemble(
 /// `get_hourly`
 pub async fn hourly(client: &Client, p: &HourlyParams) -> ToolResult {
     let hours = p.hours.unwrap_or(24);
-    if !(1..=72).contains(&hours) {
-        return Err(format!("hours: {hours} is out of range (1 to 72)"));
+    if !(1..=168).contains(&hours) {
+        return Err(format!("hours: {hours} is out of range (1 to 168)"));
     }
     let step = p.step_hours.unwrap_or(match hours {
         ..=24 => 1,

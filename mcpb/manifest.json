@@ -47,7 +47,7 @@
     },
     {
       "name": "get_hourly",
-      "description": "The coming hours (up to 72), models compared row by row"
+      "description": "The coming hours (up to 168), models compared row by row"
     },
     {
       "name": "get_solar",
